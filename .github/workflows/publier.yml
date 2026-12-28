@@ -1,0 +1,28 @@
+# Dès qu'une version arrive dans le dossier « version », elle devient la dernière version publiée.
+name: Publier
+on:
+  push:
+    branches: [main]
+    paths: ['version/maj.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: publier
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier le fichier puis publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V=$(jq -r .version version/maj.json)
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $(jq -r .canal version/maj.json) == global ]]
+          [[ $(wc -c < version/maj.sig) -ge 88 ]]
+          echo "$(jq -r .sha256 version/maj.json)  version/Screem.exe" | sha256sum -c
+          if gh release view "v$V" >/dev/null 2>&1; then echo "déjà publiée"; exit 0; fi
+          jq -r '.notes[] | "- " + .' version/maj.json > notes.md
+          gh release create "v$V" version/Screem.exe version/maj.json version/maj.sig --title "Screem $V" --notes-file notes.md --latest
