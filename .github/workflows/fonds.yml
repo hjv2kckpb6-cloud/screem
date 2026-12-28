@@ -1,0 +1,31 @@
+# Dès qu'on ajoute, renomme ou retire un fichier dans « fonds », le catalogue de Screem se met à jour tout seul.
+name: Fonds
+on:
+  push:
+    branches: [main]
+    paths: ['fonds/**', '.github/fonds.sh']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: fonds
+jobs:
+  fonds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils vidéo
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Préparer puis mettre en ligne
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # jamais « dernière version » : ce nom reste à Screem
+          gh release view fonds > /dev/null 2>&1 || gh release create fonds --prerelease --latest=false --title "Backgrounds" --notes "Live backgrounds for Screem. Open the app to use them, there is nothing to download here."
+          mkdir -p sortie; gh release download fonds -p liste.json -O sortie/ancienne.json || true
+          bash .github/fonds.sh sortie
+          shopt -s nullglob; neufs=(sortie/[fap]-*); [[ ${#neufs[@]} == 0 ]] || gh release upload fonds "${neufs[@]}" --clobber
+          gh release upload fonds sortie/liste.json --clobber
+          # ce qui n'est plus dans la liste s'en va
+          gh release view fonds --json assets -q '.assets[].name' | while read -r a; do i=${a#?-}; i=${i%%.*}; [[ $a == liste.json ]] || jq -e --arg i "$i" '.l[] | select(.id == $i)' sortie/liste.json > /dev/null || gh release delete-asset fonds "$a" -y; done
